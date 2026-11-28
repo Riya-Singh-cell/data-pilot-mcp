@@ -226,6 +226,33 @@ def test_ai_product_question_runs_analytical_mcp_query(database, monkeypatch):
     assert response["evidence"]["rows"]
 
 
+def test_ai_null_question_uses_quality_report(database, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    dataset = analytics.list_datasets()[0]
+    response = asyncio.run(api.ai_chat(api.ChatRequest(
+        dataset_id=dataset["id"],
+        message="How many null values are in this dataset?",
+    )))
+
+    assert response["tool"] == "get_data_quality_report"
+    assert "missing_values" in response["evidence"]
+
+
+def test_ai_customer_count_by_region_runs_analytical_mcp_query(database, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    dataset = analytics.list_datasets()[0]
+    response = asyncio.run(api.ai_chat(api.ChatRequest(
+        dataset_id=dataset["id"],
+        message="How many customers have region -> North America?",
+    )))
+
+    assert response["tool"] == "run_readonly_sql"
+    assert "COUNT(DISTINCT" in response["evidence"]["query"]
+    assert '"region"' in response["evidence"]["query"]
+    assert "north america" in response["evidence"]["query"].lower()
+    assert response["evidence"]["rows"][0]["customer_count"] > 0
+
+
 def test_missing_date_or_order_fields_are_not_reported_as_period_metrics(database):
     dataset = upload(database, "totals.csv", "revenue\n10\n15\n")
     result = analytics.metrics(dataset["id"], 7)

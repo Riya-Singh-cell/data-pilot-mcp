@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -390,9 +391,67 @@ async def ai_chat(request: ChatRequest) -> dict[str, Any]:
         else:
             tool_name = "inspect_dataset"
             arguments = {"dataset_id": request.dataset_id}
-    elif any(word in lowered for word in ("quality", "missing", "duplicate")):
+    elif any(word in lowered for word in ("quality", "missing", "null", "blank", "empty", "duplicate")):
         tool_name = "get_data_quality_report"
         arguments = {"dataset_id": request.dataset_id}
+    elif (
+        any(word in lowered for word in ("customer", "client", "user"))
+        and any(word in lowered for word in ("region", "country", "state", "province", "city", "location", "area", "territory"))
+    ):
+        try:
+            inspection = await _call_mcp_tool("inspect_dataset", {"dataset_id": request.dataset_id})
+        except (OSError, RuntimeError, ValueError, TimeoutError) as error:
+            raise HTTPException(status_code=503, detail=f"MCP schema inspection failed: {error}") from error
+        schema = inspection.get("schema", {})
+        normalized_schema = {key.lower(): key for key in schema}
+        customer_column = next(
+            (
+                normalized_schema[key]
+                for key in ("customer_id", "customer", "client_id", "client", "user_id", "user")
+                if key in normalized_schema
+            ),
+            None,
+        )
+        region_column = next(
+            (
+                normalized_schema[key]
+                for key in ("region", "country", "state", "province", "city", "location", "area", "territory")
+                if key in normalized_schema
+            ),
+            None,
+        )
+        if customer_column and region_column:
+            region_match = re.search(
+                r"\bregion\s*(?:->|:|=|\bis\b)\s*(.+?)(?=[?.!,;]|$)",
+                message,
+                re.IGNORECASE,
+            )
+            if not region_match:
+                region_match = re.search(
+                    r"\b(?:in|within)\s+(?:the\s+)?(.+?)(?:\s+(?:region|area|territory))?(?=[?.!,;]|$)",
+                    message,
+                    re.IGNORECASE,
+                )
+            region_value = region_match.group(1).strip(" \t\r\n`\"'") if region_match else None
+            if region_value and region_value.lower() not in {"last", "past", "this", "previous", "next"}:
+                safe_value = region_value.replace("'", "''")
+                where = f"WHERE LOWER(CAST(\"{region_column}\" AS TEXT)) = LOWER('{safe_value}')"
+                query = (
+                    f"SELECT COUNT(DISTINCT \"{customer_column}\") AS customer_count "
+                    f"FROM dataset_{request.dataset_id.replace('-', '')} {where}"
+                )
+            else:
+                query = (
+                    f"SELECT \"{region_column}\" AS region, "
+                    f"COUNT(DISTINCT \"{customer_column}\") AS customer_count "
+                    f"FROM dataset_{request.dataset_id.replace('-', '')} "
+                    f"GROUP BY \"{region_column}\" ORDER BY customer_count DESC LIMIT 50"
+                )
+            tool_name = "run_readonly_sql"
+            arguments = {"dataset_id": request.dataset_id, "query": query}
+        else:
+            tool_name = "inspect_dataset"
+            arguments = {"dataset_id": request.dataset_id}
     elif "anomal" in lowered or "unusual" in lowered or "outlier" in lowered:
         tool_name = "detect_anomalies"
         arguments = {"dataset_id": request.dataset_id}
@@ -540,7 +599,7 @@ def _summarize(tool_name: str, data: dict[str, Any]) -> str:
     if tool_name == "compare_periods":
         return f"Compared {data['period']['start']} through {data['period']['end']} with the preceding equivalent period. Current metrics: {data['current_metrics']}; observed changes: {data['changes']}. This comparison does not establish why a change occurred."
     if tool_name == "run_readonly_sql":
-        return f"Results from a read-only product revenue ranking query ({data['row_count']} rows): {data['rows'][:5]}."
+        return f"Read-only query returned {data['row_count']} row(s): {data['rows'][:5]}."
     return f"Dataset has {data['shape']['rows']} rows and {data['shape']['columns']} columns. Columns: {', '.join(data['schema'])}."
 
 

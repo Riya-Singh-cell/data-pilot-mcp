@@ -500,35 +500,36 @@ function AIAnalystWorkspace({
 
   return (
     <div className="ai-chat-page flex min-h-screen flex-col items-center px-4">
-      <header className="w-full max-w-3xl border-b border-white/[0.06] py-3">
-        <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-cyan-300">Evidence-Grounded AI</p>
-        <p className="mt-1 text-[11px] text-slate-500">{datasetName ? `Dataset: ${datasetName}` : 'Select a dataset in Ingest & Prepare before asking a question.'}</p>
+      <header className="w-full max-w-3xl border-b border-[#e3dfd5] py-3">
+        <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#665d49]">Evidence-Grounded AI</p>
+        <p className="mt-1 text-[11px] text-[#625e54]">{datasetName ? `Dataset: ${datasetName}` : 'Select a dataset in Ingest & Prepare before asking a question.'}</p>
       </header>
       <div ref={messagesRef} className="w-full max-w-3xl flex-1 overflow-y-auto py-6">
         {!chat.length ? (
           <div className="flex min-h-[55vh] flex-col items-center justify-center text-center">
-            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full border border-cyan-400/20 bg-cyan-400/[0.06] text-cyan-300"><Sparkles size={18} /></div>
-            <h1 className="text-xl font-semibold tracking-tight text-white">What would you like to know?</h1>
-            <p className="mt-2 max-w-lg text-xs leading-5 text-slate-400">Ask questions about metrics, trends, data quality, or your dataset structure. Responses are based on evidence from DataPilot MCP tools.</p>
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full border border-[#d7d2c7] bg-[#eeeae1] text-[#665d49]"><Sparkles size={18} /></div>
+            <h1 className="text-xl font-semibold tracking-tight text-[#27271f]">What would you like to know?</h1>
+            <p className="mt-2 max-w-lg text-xs leading-5 text-[#625e54]">Ask questions about metrics, trends, data quality, or your dataset structure. Responses are based on evidence from DataPilot MCP tools.</p>
             <div className="mt-6 grid w-full gap-2 sm:grid-cols-3">
-              {prompts.map((prompt) => <button type="button" key={prompt} onClick={() => onPrompt(prompt)} className="rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-3 text-left text-[11px] text-slate-300 hover:border-cyan-400/25 hover:bg-cyan-400/[0.03]">{prompt}</button>)}
+              {prompts.map((prompt) => <button type="button" key={prompt} onClick={() => onPrompt(prompt)} className="rounded-lg border border-[#e3dfd5] bg-[#fffdf9] px-3 py-3 text-left text-[11px] text-[#45443d] hover:border-[#bdb6a8] hover:bg-[#f5f2eb]">{prompt}</button>)}
             </div>
           </div>
         ) : (
           <div className="space-y-6">
             {chat.map((item, index) => <article key={`${index}-${item.role}`} className={`flex gap-3 ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              {item.role === 'assistant' && <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-cyan-400/15 bg-cyan-400/[0.05] text-cyan-300"><Sparkles size={13} /></span>}
-              <div className={`max-w-[88%] text-sm leading-6 ${item.role === 'user' ? 'rounded-2xl bg-[#18212d] px-4 py-3 text-slate-100' : 'min-w-0 flex-1 text-slate-200'}`}>
+              {item.role === 'assistant' && <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#d7d2c7] bg-[#eeeae1] text-[#665d49]"><Sparkles size={13} /></span>}
+              <div className={`max-w-[88%] text-sm leading-6 ${item.role === 'user' ? 'rounded-2xl border border-[#d7d2c7] bg-[#eeeae1] px-4 py-3 text-[#27271f]' : 'min-w-0 flex-1 text-[#27271f]'}`}>
+                {item.role === 'user' && <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-[#625e54]">You</p>}
                 <p className="whitespace-pre-wrap">{item.text}</p>
-                {item.evidence && <details className="mt-3 rounded-lg border border-white/[0.07] bg-white/[0.02] p-3 text-[11px] text-slate-400"><summary className="cursor-pointer font-medium text-cyan-300">Evidence: {item.evidence.provider} · {item.evidence.tool}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5">{JSON.stringify(item.evidence.evidence, null, 2)}</pre><p className="mt-2">{item.evidence.limitations}</p></details>}
+                {item.evidence && <details className="mt-3 rounded-lg border border-[#e3dfd5] bg-[#fffdf9] p-3 text-[11px] text-[#45443d]"><summary className="cursor-pointer font-medium text-[#665d49]">Evidence: {item.evidence.provider} · {item.evidence.tool}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-[#27271f]">{JSON.stringify(item.evidence.evidence, null, 2)}</pre><p className="mt-2 text-[#625e54]">{item.evidence.limitations}</p></details>}
               </div>
             </article>)}
-            {busy && <p className="pl-10 text-xs text-slate-500">Analyzing dataset evidence…</p>}
+            {busy && <p className="pl-10 text-xs text-[#625e54]">Analyzing dataset evidence…</p>}
           </div>
         )}
       </div>
       <form onSubmit={(event) => { event.preventDefault(); onSubmit(); }} className="w-full max-w-3xl pb-2">
-        <div className="flex items-end gap-2 rounded-2xl border border-white/[0.12] bg-[#111827] px-4 py-3 shadow-lg shadow-black/10 focus-within:border-cyan-400/35">
+        <div className="flex items-end gap-2 rounded-2xl border border-[#d7d2c7] bg-[#fffdf9] px-4 py-3 shadow-sm shadow-black/5 focus-within:border-[#746b58]">
           <textarea
             value={input}
             onChange={(event) => onInput(event.target.value)}
@@ -543,9 +544,9 @@ function AIAnalystWorkspace({
             aria-label="Ask the AI Analyst"
             className="max-h-40 min-h-8 flex-1 resize-y bg-transparent py-1 text-sm leading-6 text-[#27271f] outline-none placeholder:text-[#625e54]"
           />
-          <button type="submit" disabled={disabled || busy || !input.trim()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan-400 text-[#07101b] transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-40" aria-label="Send question"><Send size={15} /></button>
+          <button type="submit" disabled={disabled || busy || !input.trim()} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#27271f] text-[#fffdf9] transition hover:bg-[#45443d] disabled:cursor-not-allowed disabled:opacity-40" aria-label="Send question"><Send size={15} /></button>
         </div>
-        <p className="py-2 text-center text-[10px] text-slate-600">AI responses can be imperfect. Verify results against the displayed evidence.</p>
+        <p className="py-2 text-center text-[10px] text-[#625e54]">AI responses can be imperfect. Verify results against the displayed evidence.</p>
       </form>
       <div className="h-2" />
     </div>

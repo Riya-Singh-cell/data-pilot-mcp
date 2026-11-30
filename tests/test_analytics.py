@@ -190,6 +190,8 @@ def test_ai_uses_groq_tool_selection_and_returns_mcp_evidence(database, monkeypa
     assert "dataset_id" not in metrics_schema["properties"]
     assert calls[1]["messages"][-1]["role"] == "tool"
     assert calls[1]["messages"][-1]["name"] == "get_business_metrics"
+    assert "at most 100 words" in calls[1]["messages"][0]["content"]
+    assert "Do not repeat raw JSON" in calls[1]["messages"][0]["content"]
 
 
 def test_ai_mcp_subprocess_resolves_relative_database_path(tmp_path, monkeypatch):

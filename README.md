@@ -7,7 +7,7 @@
 [![MCP](https://img.shields.io/badge/Model_Context_Protocol-MCP-111827)](https://modelcontextprotocol.io/)
 [![SQLite](https://img.shields.io/badge/SQLite-Database-003B57?logo=sqlite&logoColor=white)](https://sqlite.org/)
 
-**Live Demo:** https://data-pilot-mcp.vercel.app/
+**Live Demo:** [https://data-pilot-mcp.vercel.app/](https://data-pilot-mcp.vercel.app/)
 
 GradientHarbor is a full-stack AI-powered business intelligence and data analysis platform. It lets users ingest CSV datasets, inspect schemas and distributions, assess data quality, transform data, detect statistical anomalies, compare periods, create calculated columns, explore data with restricted SQL, and export processed versions.
 

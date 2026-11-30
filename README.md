@@ -11,7 +11,7 @@
 
 GradientHarbor is a full-stack AI-powered business intelligence and data analysis platform. It lets users ingest CSV datasets, inspect schemas and distributions, assess data quality, transform data, detect statistical anomalies, compare periods, create calculated columns, explore data with restricted SQL, and export processed versions.
 
-Its **DataPilot MCP server** exposes analytical capabilities through the [Model Context Protocol](https://modelcontextprotocol.io/) to compatible MCP AI clients. The server currently registers **11 analytical tools** (the implementation supersedes an earlier README count of nine). MCP provides a structured discovery and invocation layer: a compatible client selects a tool, sends validated arguments, and receives evidence from the actual dataset. An optional OpenAI-compatible endpoint can interpret that evidence, while a deterministic rule-based summary is used when no provider is configured.
+Its **DataPilot MCP server** exposes analytical capabilities through the [Model Context Protocol](https://modelcontextprotocol.io/) to compatible MCP AI clients. The server currently registers **11 analytical tools** (the implementation supersedes an earlier README count of nine). MCP provides a structured discovery and invocation layer: a compatible client selects a tool, sends validated arguments, and receives evidence from the actual dataset. In the in-app Evidence-Grounded AI chat, Groq selects an MCP tool and interprets its evidence. Groq configuration is required; chat reports a configuration/provider error rather than falling back to rule-based answers.
 
 The combination of a React dashboard, FastAPI analytical backend, SQLite workspace, controlled transformations, and MCP tool integration makes dataset exploration accessible through either the graphical interface or an AI client. GradientHarbor does not currently implement an autonomous multi-agent system; AI behavior is explicitly limited to tool selection and evidence-grounded interpretation.
 
@@ -22,15 +22,15 @@ Model Context Protocol (MCP) is a standardized protocol for exposing tools and r
 ### Evidence-Grounded Analysis Workflow
 
 1. **User request:** A user asks an analytical question about an uploaded or edited dataset.
-2. **MCP client interaction:** The AI client or GradientHarbor backend discovers and selects an appropriate registered tool.
+2. **MCP tool selection:** Groq selects an appropriate tool from the schemas discovered from the MCP server.
 3. **Tool discovery:** The MCP server advertises tool names and JSON input schemas.
 4. **Tool execution:** The selected tool is invoked with a dataset ID and operation-specific arguments.
 5. **Data processing:** Python and SQLite process the selected dataset using profile, metrics, SQL, search, quality, anomaly, or visualization logic.
 6. **Evidence generation:** The tool returns structured JSON derived from the dataset.
-7. **AI interpretation:** An optional OpenAI-compatible chat-completions client may explain the returned evidence.
+7. **AI interpretation:** Groq explains the returned evidence without inventing unsupported values.
 8. **Final insight:** The user receives an answer with descriptive evidence and limitations rather than unsupported assumptions.
 
-The MCP stdio session is started by `POST /api/ai/chat` and `POST /api/analytics/ask` for relevant operations. When no API key is configured, chat uses deterministic summaries of the MCP evidence.
+The MCP stdio session for in-app Evidence-Grounded AI is started by `POST /api/ai/chat`. A Groq API key and supported model must be configured on the backend; missing or invalid configuration is reported explicitly.
 
 ### Registered MCP Tools
 
@@ -92,7 +92,7 @@ MCP is the communication and tool-discovery layer. Dataset processing remains in
 - **Date-filtered analytics:** recognize date columns and calculate 7-, 30-, 90-day or custom date-range metrics.
 - **Calculated columns:** add numeric columns from a restricted arithmetic expression grammar.
 - **Bulk transformations:** replace values, conditionally update records, normalize text, round values, convert types, remove duplicates, split/combine/rename columns, and flag out-of-range numbers.
-- **Evidence-grounded results:** MCP tools return structured JSON based on the stored dataset, and chat responses label rule-based or optional LLM interpretation.
+- **Evidence-grounded results:** MCP tools return structured JSON based on the stored dataset, and the in-app chat uses Groq to select tools and interpret their results.
 - **CSV export:** download the original working copy or export staged editor operations.
 
 ## Intelligent Data Preparation & Transformation
@@ -198,7 +198,7 @@ flowchart LR
 - Model Context Protocol
 - MCP Python SDK / `FastMCP`
 - Compatible MCP clients
-- Optional OpenAI-compatible chat-completions provider
+- Groq OpenAI-compatible chat-completions API for the in-app AI analyst
 
 **Data and Storage**
 
@@ -243,7 +243,7 @@ flowchart LR
 | Dataset versioning | Maintains source, working, and saved-copy lineage while keeping originals unchanged. |
 | 100-action undo/redo | Provides predictable in-session recovery with inverse operations. |
 | CSV exports | Makes processed data reusable outside the application. |
-| Evidence-grounded chat | Sends selected MCP tool evidence to the backend and optional provider, preventing unsupported numeric invention. |
+| Evidence-grounded chat | Uses Groq to select an MCP tool and ground answers in its returned evidence; Groq configuration is required. |
 
 ## Installation and Setup
 
@@ -279,11 +279,11 @@ Environment variables are read directly by the backend process; the repository d
 |---|---|---|
 | `DATAPILOT_DB_PATH` | SQLite database location | `backend\data.sqlite` |
 | `DATAPILOT_CORS_ORIGINS` | Comma-separated allowed browser origins | `http://localhost:5173` |
-| `OPENAI_API_KEY` | Optional OpenAI-compatible provider key | Configure only on the backend process |
-| `OPENAI_MODEL` | Optional provider model | `gpt-4o-mini` |
-| `OPENAI_BASE_URL` | Optional OpenAI-compatible API base | `https://api.openai.com/v1` |
+| `OPENAI_API_KEY` | Groq API key required for in-app AI chat | Configure only on the backend process |
+| `OPENAI_MODEL` | Groq-supported model required for in-app AI chat | Set to a model available to your Groq account |
+| `OPENAI_BASE_URL` | Groq OpenAI-compatible API base | `https://api.groq.com/openai/v1` |
 
-The backend never sends API keys to the browser. The [.env.example](./.env.example) file documents these settings.
+The backend never sends API keys to the browser. These legacy `OPENAI_*` variable names are retained for deployment compatibility, but the chat endpoint accepts only Groq's API host. The [.env.example](./.env.example) file documents these settings.
 
 ### Start the Application
 

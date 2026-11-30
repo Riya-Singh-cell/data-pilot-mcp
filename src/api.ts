@@ -71,7 +71,7 @@ export interface QueryResult {
 
 export interface ChatResponse {
   answer: string;
-  provider: string;
+  provider: 'groq';
   tool: string;
   evidence: Record<string, unknown>;
   limitations: string;
@@ -111,7 +111,7 @@ export interface VisualizationConfig {
   bins?: number;
   bin_size?: number;
   format?: 'number' | 'currency' | 'percent';
-  palette?: 'cyan' | 'emerald' | 'violet';
+  palette?: 'earth' | 'olive' | 'clay' | 'cyan' | 'emerald' | 'violet';
 }
 
 export interface DatasetCapabilities {

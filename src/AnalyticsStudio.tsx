@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity, ArrowDown, ArrowUp, BarChart3, Check, CircleDot, Copy, Download,
   Filter, Gauge, Grid2X2, Hash, Layers2, LineChart, LoaderCircle, PieChart,
-  Plus, RefreshCw, Save, ScatterChart, Search, Sparkles, Table2, Trash2,
-  WandSparkles, X,
+  Plus, RefreshCw, Save, ScatterChart, Search, Table2, Trash2, X,
 } from 'lucide-react';
 import {
   api,
@@ -12,7 +11,6 @@ import {
   type DatasetCapabilities,
   type SavedReport,
   type VisualizationConfig,
-  type VisualizationRecommendation,
   type VisualizationType,
 } from './api';
 
@@ -37,9 +35,12 @@ const TYPE_OPTIONS: Array<{ type: VisualizationType; name: string; description: 
   { type: 'correlation', name: 'Correlation matrix', description: 'Compare numeric relationships', icon: Grid2X2 },
 ];
 const PALETTES: Record<string, string[]> = {
-  cyan: ['#38bdf8', '#2dd4bf', '#818cf8', '#fbbf24', '#fb7185', '#a3e635'],
-  emerald: ['#34d399', '#22d3ee', '#a3e635', '#facc15', '#4ade80', '#14b8a6'],
-  violet: ['#a78bfa', '#818cf8', '#c084fc', '#38bdf8', '#f472b6', '#2dd4bf'],
+  earth: ['#746b58', '#8d785b', '#a58b6a', '#62725d', '#a76555', '#b6a584'],
+  olive: ['#61745f', '#84906d', '#a2a27c', '#786b50', '#a18c67', '#5f7770'],
+  clay: ['#98675d', '#b17f69', '#c09b7c', '#7b7662', '#8a806f', '#6c7d71'],
+  cyan: ['#746b58', '#8d785b', '#a58b6a', '#62725d', '#a76555', '#b6a584'],
+  emerald: ['#61745f', '#84906d', '#a2a27c', '#786b50', '#a18c67', '#5f7770'],
+  violet: ['#98675d', '#b17f69', '#c09b7c', '#7b7662', '#8a806f', '#6c7d71'],
 };
 const FILTER_OPERATORS = [
   ['eq', 'is'], ['ne', 'is not'], ['contains', 'contains'],
@@ -78,7 +79,7 @@ function defaultConfig(type: VisualizationType, capabilities: DatasetCapabilitie
     sort: type === 'line' ? 'asc' : 'desc',
     top_n: 15,
     bins: 20,
-    palette: 'cyan',
+    palette: 'earth',
     format: 'number',
   };
   if (type === 'kpi' || type === 'gauge') {
@@ -103,7 +104,6 @@ export default function AnalyticsStudio({
   onToast: (message: string) => void;
 }) {
   const [capabilities, setCapabilities] = useState<DatasetCapabilities | null>(null);
-  const [recommendations, setRecommendations] = useState<VisualizationRecommendation[]>([]);
   const [charts, setCharts] = useState<ChartEntry[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<VisualizationConfig | null>(null);
@@ -118,9 +118,6 @@ export default function AnalyticsStudio({
   const [reports, setReports] = useState<SavedReport[]>([]);
   const [reportId, setReportId] = useState('');
   const [reportSelection, setReportSelection] = useState('');
-  const [question, setQuestion] = useState('');
-  const [answer, setAnswer] = useState('');
-  const [questionBusy, setQuestionBusy] = useState(false);
   const [undoStack, setUndoStack] = useState<ChartEntry[][]>([]);
   const [redoStack, setRedoStack] = useState<ChartEntry[][]>([]);
 
@@ -218,11 +215,10 @@ export default function AnalyticsStudio({
     setReportId('');
     setSelectedId('');
     setDraft(null);
-    Promise.all([api.capabilities(datasetId), api.recommendations(datasetId), api.reports()])
-      .then(([nextCapabilities, nextRecommendations, nextReports]) => {
+    Promise.all([api.capabilities(datasetId), api.reports()])
+      .then(([nextCapabilities, nextReports]) => {
         if (!active) return;
         setCapabilities(nextCapabilities);
-        setRecommendations(nextRecommendations.recommendations);
         setReports(nextReports);
       })
       .catch((reason: unknown) => {
@@ -262,13 +258,6 @@ export default function AnalyticsStudio({
       setRedoStack([]);
       await loadChart(draft);
     }
-  };
-
-  const addRecommendation = (item: VisualizationRecommendation) => {
-    if (!capabilities) return;
-    setUndoStack((items) => [...items.slice(-19), charts]);
-    setRedoStack([]);
-    void loadChart({ ...item.config, id: makeId() });
   };
 
   const save = async () => {
@@ -363,32 +352,6 @@ export default function AnalyticsStudio({
     remember(next);
   };
 
-  const ask = async (questionText = question) => {
-    const text = questionText.trim();
-    if (!text || !datasetId) return;
-    setQuestionBusy(true);
-    setAnswer('');
-    try {
-      const response = await api.askAnalytics(datasetId, text);
-      if (response.kind === 'visualization' && response.config && response.visualization) {
-        const config = { ...response.config, id: makeId() };
-        remember([...charts, { config, result: response.visualization }]);
-        setSelectedId(config.id ?? '');
-        setDraft(config);
-        setAnswer(`${response.explanation ?? 'Visualization generated.'} Analysis is rule-based; no LLM is configured.`);
-      } else if (response.kind === 'recommendations' && Array.isArray(response.answer)) {
-        setAnswer(`Found ${(response.answer as VisualizationRecommendation[]).length} schema-supported recommendations below.`);
-      } else {
-        setAnswer(typeof response.answer === 'string' ? response.answer : JSON.stringify(response.answer));
-      }
-    } catch (reason) {
-      setAnswer(reason instanceof Error ? reason.message : 'Could not analyze this request.');
-    } finally {
-      setQuestionBusy(false);
-      setQuestion('');
-    }
-  };
-
   const addGlobalFilter = () => {
     if (!selectedFilterField || (filterOperator !== 'is_null' && filterOperator !== 'not_null' && !filterValue.trim())) return;
     const kind = fieldKind(capabilities, selectedFilterField);
@@ -463,22 +426,9 @@ export default function AnalyticsStudio({
 
     {capabilities && <section className="grid gap-4 xl:grid-cols-[1fr_270px]">
       <div className="space-y-4">
-        <div className="rounded-xl border border-sky-400/15 bg-sky-400/[0.04] p-4">
-          <div className="mb-3 flex items-center gap-2 text-sm font-medium text-white"><WandSparkles className="text-sky-300" size={16} />Ask AI to analyze</div>
-          <form onSubmit={(event) => { event.preventDefault(); void ask(); }} className="flex flex-col gap-2 sm:flex-row">
-            <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="e.g. Show stroke prevalence by age group" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#090d16] px-3 py-2.5 text-xs text-white outline-none focus:border-sky-400/50" />
-            <button type="submit" disabled={questionBusy || !question.trim()} className="flex items-center justify-center gap-2 rounded-lg bg-sky-400 px-4 py-2 text-xs font-semibold text-[#07101b] disabled:opacity-50"><Sparkles size={13} />{questionBusy ? 'Analyzing…' : 'Analyze'}</button>
-          </form>
-          <div className="mt-2 flex flex-wrap gap-2">{['Recommend useful charts', 'Show missing values', 'Create a donut chart'].map((sample) => <button key={sample} onClick={() => void ask(sample)} disabled={questionBusy} className="rounded-full border border-white/[0.08] px-2.5 py-1 text-[10px] text-slate-400 hover:border-sky-400/30 hover:text-sky-300">{sample}</button>)}</div>
-          {answer && <p role="status" className="mt-3 rounded-lg bg-[#111624] p-3 text-xs leading-5 text-slate-300">{answer}</p>}
-        </div>
-        <div className="rounded-xl border border-white/[0.08] bg-[#0e1421] p-4">
-          <div className="mb-3 flex items-center justify-between"><div><h2 className="text-sm font-medium text-white">Recommended analyses</h2><p className="mt-1 text-[10px] text-slate-500">Suggestions use fields detected in {capabilities.dataset.name}.</p></div><span className="rounded-full bg-sky-400/10 px-2 py-1 text-[10px] text-sky-300">{recommendations.length} available</span></div>
-          {recommendations.length ? <div className="grid gap-2 md:grid-cols-2">{recommendations.slice(0, 6).map((item) => <button key={item.id} onClick={() => addRecommendation(item)} className="rounded-lg border border-white/[0.07] p-3 text-left transition hover:border-sky-400/30 hover:bg-sky-400/[0.03]"><span className="flex items-center gap-2 text-xs font-medium text-slate-200"><BarChart3 size={13} className="text-sky-300" />{item.question}</span><span className="mt-1 block text-[10px] text-slate-500">{item.reason}</span><span className="mt-2 block text-[9px] uppercase tracking-wide text-slate-600">{item.type} · {item.required_fields.join(', ') || 'all rows'}</span></button>)}</div> : <p className="py-3 text-xs text-slate-500">No field-based recommendations yet. A dataset record-count KPI is always available.</p>}
-        </div>
         <div className="rounded-xl border border-white/[0.08] bg-[#0e1421] p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-sm font-medium text-white">Report canvas</h2><p className="mt-1 text-[10px] text-slate-500">{charts.length} visualization{charts.length === 1 ? '' : 's'} · computed from actual rows</p></div>{charts.length > 0 && <span className="text-[10px] text-slate-600">Move cards with the arrows · toggle width to rearrange</span>}</div>
-          {charts.length ? <div className="grid gap-3 md:grid-cols-2">{charts.map((chart, index) => <VisualizationCard key={chart.config.id} chart={chart} index={index} total={charts.length} selected={chart.config.id === selectedId} onEdit={() => openEditor(chart.config)} onDuplicate={() => duplicateChart(chart)} onDelete={() => deleteChart(chart.config.id ?? '')} onMove={(direction) => reorderChart(index, direction)} onWide={() => setCharts((items) => items.map((item) => item.config.id === chart.config.id ? { ...item, wide: !item.wide } : item))} onExport={() => chart.result && downloadCsv(chart.result.rows, chart.result.columns, `${safeFile(chart.config.title)}.csv`)} className={chart.wide ? 'md:col-span-2' : ''} />)}</div> : <div className="rounded-lg border border-dashed border-white/10 py-12 text-center"><div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-sky-400/10 text-sky-300"><BarChart3 size={18} /></div><p className="mt-3 text-xs text-slate-300">Your report canvas is ready</p><p className="mt-1 text-[10px] text-slate-500">Choose a recommendation or add a visualization.</p><button onClick={() => addVisualization('bar')} className="mt-4 rounded-lg bg-sky-400 px-3 py-2 text-[10px] font-semibold text-[#07101b]">Create visualization</button></div>}
+          {charts.length ? <div className="grid gap-3 md:grid-cols-2">{charts.map((chart, index) => <VisualizationCard key={chart.config.id} chart={chart} index={index} total={charts.length} selected={chart.config.id === selectedId} onEdit={() => openEditor(chart.config)} onDuplicate={() => duplicateChart(chart)} onDelete={() => deleteChart(chart.config.id ?? '')} onMove={(direction) => reorderChart(index, direction)} onWide={() => setCharts((items) => items.map((item) => item.config.id === chart.config.id ? { ...item, wide: !item.wide } : item))} onExport={() => chart.result && downloadCsv(chart.result.rows, chart.result.columns, `${safeFile(chart.config.title)}.csv`)} className={chart.wide ? 'md:col-span-2' : ''} />)}</div> : <div className="rounded-lg border border-dashed border-white/10 py-12 text-center"><div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-sky-400/10 text-sky-300"><BarChart3 size={18} /></div><p className="mt-3 text-xs text-slate-300">Your report canvas is ready</p><p className="mt-1 text-[10px] text-slate-500">Add a visualization to build your report.</p><button onClick={() => addVisualization('bar')} className="mt-4 rounded-lg bg-sky-400 px-3 py-2 text-[10px] font-semibold text-[#07101b]">Create visualization</button></div>}
         </div>
       </div>
 
@@ -509,10 +459,12 @@ export default function AnalyticsStudio({
         <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Visualization type</h3>
         <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">{TYPE_OPTIONS.map(({ type, name, description, icon: Icon }) => <button key={type} onClick={() => {
           const initial = defaultConfig(type, capabilities);
+          const previousDefaultTitle = TYPE_OPTIONS.find((option) => option.type === draft.type)?.name;
+          const title = !draft.title.trim() || draft.title === previousDefaultTitle ? name : draft.title;
           setDraft({
             ...initial,
             id: draft.id,
-            title: draft.title,
+            title,
             filters: draft.filters,
             palette: draft.palette,
             format: draft.format,
@@ -536,7 +488,7 @@ export default function AnalyticsStudio({
           {draft.type === 'correlation' && <label className="text-[10px] text-slate-500 sm:col-span-2">Numeric fields<select multiple value={draft.fields ?? []} onChange={(event) => updateDraft({ fields: Array.from(event.target.selectedOptions, (option) => option.value) })} className="mt-1 block h-28 w-full rounded-lg border border-white/10 bg-[#111624] px-3 py-2 text-xs text-slate-200">{fields.filter((field) => field.kind === 'numeric').map((field) => <option key={field.name} value={field.name}>{field.name}</option>)}</select><span className="mt-1 block text-[9px] text-slate-600">Select 2–12 numerical fields.</span></label>}
           {draft.type === 'table' && <label className="text-[10px] text-slate-500 sm:col-span-2">Columns<select multiple value={draft.fields ?? fields.slice(0, 8).map((field) => field.name)} onChange={(event) => updateDraft({ fields: Array.from(event.target.selectedOptions, (option) => option.value) })} className="mt-1 block h-28 w-full rounded-lg border border-white/10 bg-[#111624] px-3 py-2 text-xs text-slate-200">{fields.map((field) => <option key={field.name} value={field.name}>{field.name}</option>)}</select></label>}
           {draft.type !== 'correlation' && <FieldSelect label="Number format" value={draft.format ?? 'number'} options={['number', 'currency', 'percent'].map((name) => ({ name, kind: name }))} onChange={(value) => updateDraft({ format: value as VisualizationConfig['format'] })} />}
-          <FieldSelect label="Color palette" value={draft.palette ?? 'cyan'} options={['cyan', 'emerald', 'violet'].map((name) => ({ name, kind: 'palette' }))} onChange={(value) => updateDraft({ palette: value as VisualizationConfig['palette'] })} />
+          <FieldSelect label="Color palette" value={draft.palette ?? 'earth'} options={['earth', 'olive', 'clay'].map((name) => ({ name, kind: 'palette' }))} onChange={(value) => updateDraft({ palette: value as VisualizationConfig['palette'] })} />
         </div>
         <div className="mt-5 rounded-xl border border-white/[0.07] p-3"><h3 className="mb-3 text-xs font-medium text-white">Visual filters</h3><FilterEditor fields={filterFields(capabilities)} field={selectedFilterField} kind={fieldKind(capabilities, selectedFilterField)} onField={(value) => { setFilterField(value); setFilterOperator('eq'); }} operator={filterOperator} onOperator={setFilterOperator} value={filterValue} onValue={setFilterValue} onAdd={() => {
           if (!selectedFilterField || (filterOperator !== 'is_null' && filterOperator !== 'not_null' && !filterValue.trim())) return;
@@ -641,21 +593,45 @@ function BarChartView({ result, horizontal }: { result: AggregateResult; horizon
   const rows = result.rows;
   const values = rows.map((row) => Number(row.value) || 0);
   const maxValue = Math.max(...values, 0);
-  const palette = PALETTES[result.config.palette ?? 'cyan'];
-  if (horizontal) return <div className="max-h-64 space-y-2 overflow-auto py-2">{rows.map((row, index) => <div key={index} className="grid grid-cols-[minmax(60px,110px)_1fr_56px] items-center gap-2 text-[9px]"><span className="truncate text-slate-400">{String(row.category ?? '(blank)')}</span><div className="h-3 overflow-hidden rounded bg-white/[0.04]"><div className="h-full rounded" style={{ width: `${Number(row.value) / (maxValue || 1) * 100}%`, background: palette[index % palette.length] }} /></div><span className="text-right text-slate-300">{formatValue(row.value, result.config.format)}</span></div>)}</div>;
+  const scaleMax = maxValue || 1;
+  const palette = PALETTES[result.config.palette ?? 'earth'];
+  if (horizontal) return <div className="space-y-2 py-2">
+    <p className="text-[9px] text-slate-400">X-axis: {result.config.aggregation} {result.config.y_field ?? 'records'} · Y-axis: {result.config.x_field ?? 'category'}</p>
+    <div className="max-h-64 space-y-2 overflow-auto">{rows.map((row, index) => <div key={index} className="grid grid-cols-[minmax(60px,110px)_1fr_56px] items-center gap-2 text-[9px]"><span className="truncate text-slate-400" title={String(row.category ?? '(blank)')}>{String(row.category ?? '(blank)')}</span><div className="h-3 overflow-hidden rounded bg-white/[0.04]"><div className="h-full rounded" style={{ width: `${Number(row.value) / scaleMax * 100}%`, background: palette[index % palette.length] }} /></div><span className="text-right text-slate-300">{formatValue(row.value, result.config.format)}</span></div>)}</div>
+    <div className="grid grid-cols-[minmax(60px,110px)_1fr_56px] gap-2 text-[9px] text-slate-500"><span /><div className="flex justify-between"><span>0</span><span>{formatValue(maxValue, result.config.format)}</span></div><span /></div>
+  </div>;
   const series = Array.from(new Set(rows.map((row) => String(row.series ?? '')))).filter(Boolean);
   const categories = Array.from(new Set(rows.map((row) => String(row.category ?? '(blank)'))));
-  return <div className="flex h-56 items-end gap-1 overflow-x-auto border-b border-white/[0.08] px-1 pb-1">
-    {categories.map((category, categoryIndex) => {
-      const group = rows.filter((row) => String(row.category ?? '(blank)') === category);
-      const stacked = result.config.type === 'stacked_bar';
-      return <div key={`${category}-${categoryIndex}`} title={group.map((row) => `${row.series ?? category}: ${formatValue(row.value, result.config.format)}`).join(' · ')} className="group flex h-full min-w-5 flex-1 items-end justify-center gap-px">
-        {series.length && result.config.type === 'grouped_bar' ? series.map((name, seriesIndex) => {
-          const item = group.find((row) => row.series === name);
-          return <div key={name} className="w-full rounded-t-sm" style={{ height: `${(Number(item?.value) || 0) / (maxValue || 1) * 100}%`, background: palette[seriesIndex % palette.length] }} />;
-        }) : stacked ? <div className="flex w-full flex-col-reverse">{group.map((row, index) => <div key={index} className="w-full" style={{ height: `${(Number(row.value) || 0) / (maxValue || 1) * 100}%`, background: palette[index % palette.length] }} />)}</div> : <div className="w-full max-w-10 rounded-t-sm transition-opacity group-hover:opacity-80" style={{ height: `${(Number(group[0]?.value) || 0) / (maxValue || 1) * 100}%`, background: palette[categoryIndex % palette.length] }} />}
-      </div>;
-    })}
+  const tickValues = Array.from({ length: 5 }, (_, index) => maxValue * (1 - index / 4));
+  const yAxisLabel = result.config.type === 'histogram'
+    ? 'Count'
+    : `${result.config.aggregation} ${result.config.y_field ?? 'records'}`;
+  return <div>
+    <p className="mb-1 text-[9px] text-slate-400">Y-axis: {yAxisLabel}</p>
+    <div className="flex h-56 min-w-0">
+      <div className="relative w-10 shrink-0 pr-1 text-right text-[9px] text-slate-500">
+        <div className="absolute inset-0 bottom-8 flex flex-col justify-between">{tickValues.map((value, index) => <span key={index} className="-translate-y-1/2">{formatValue(value, result.config.format)}</span>)}</div>
+      </div>
+      <div className="relative min-w-0 flex-1">
+        <div className="pointer-events-none absolute inset-x-0 top-0 bottom-8 flex flex-col justify-between">{tickValues.map((value, index) => <div key={index} className="border-t border-white/[0.07]" />)}</div>
+        <div className="absolute inset-x-0 top-0 bottom-8 flex items-end gap-1">
+          {categories.map((category, categoryIndex) => {
+            const group = rows.filter((row) => String(row.category ?? '(blank)') === category);
+            const stacked = result.config.type === 'stacked_bar';
+            return <div key={`${category}-${categoryIndex}`} title={group.map((row) => `${row.series ?? category}: ${formatValue(row.value, result.config.format)}`).join(' · ')} className="group flex h-full min-w-5 flex-1 items-end justify-center gap-px">
+              {series.length && result.config.type === 'grouped_bar' ? series.map((name, seriesIndex) => {
+                const item = group.find((row) => row.series === name);
+                return <div key={name} className="w-full max-w-10 rounded-t-sm" style={{ height: `${(Number(item?.value) || 0) / scaleMax * 100}%`, background: palette[seriesIndex % palette.length] }} />;
+              }) : stacked ? <div className="flex w-full max-w-10 flex-col-reverse">{group.map((row, index) => <div key={index} className="w-full" style={{ height: `${(Number(row.value) || 0) / scaleMax * 100}%`, background: palette[index % palette.length] }} />)}</div> : <div className="w-full max-w-10 rounded-t-sm transition-opacity group-hover:opacity-80" style={{ height: `${(Number(group[0]?.value) || 0) / scaleMax * 100}%`, background: palette[categoryIndex % palette.length] }} />}
+            </div>;
+          })}
+        </div>
+        <div className="absolute inset-x-0 bottom-0 flex h-8 gap-1 border-t border-white/[0.12]">
+          {categories.map((category, index) => <span key={`${category}-${index}`} title={category} className="min-w-0 flex-1 truncate pt-1 text-center text-[9px] text-slate-400">{category}</span>)}
+        </div>
+      </div>
+    </div>
+    <p className="mt-1 text-center text-[9px] text-slate-400">X-axis: {result.config.x_field ?? 'category'}</p>
   </div>;
 }
 
@@ -663,16 +639,37 @@ function LineChartView({ result, area }: { result: AggregateResult; area: boolea
   const values = result.rows.map((row) => Number(row.value) || 0);
   const max = Math.max(...values);
   const min = Math.min(...values);
-  const width = Math.max(values.length * 24, 240);
-  const height = 170;
-  const points = values.map((value, index) => `${values.length === 1 ? width / 2 : index / (values.length - 1) * width},${height - 12 - ((value - min) / (max - min || 1)) * (height - 24)}`).join(' ');
-  return <div className="overflow-x-auto"><svg viewBox={`0 0 ${width} ${height}`} className="h-52 min-w-full" role="img" aria-label={result.config.title}>{area && <polygon points={`0,${height} ${points} ${width},${height}`} fill="#38bdf833" />}{result.rows.length > 1 && <polyline points={points} fill="none" stroke="#38bdf8" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />}{result.rows.map((row, index) => { const [cx, cy] = points.split(' ')[index].split(',').map(Number); return <g key={index}><circle cx={cx} cy={cy} r="4" fill="#38bdf8"><title>{`${String(row.category)}: ${formatValue(row.value, result.config.format)}`}</title></circle></g>; })}</svg><div className="flex justify-between text-[9px] text-slate-600"><span>{String(result.rows[0].category)}</span><span>{String(result.rows[result.rows.length - 1].category)}</span></div></div>;
+  const width = Math.max(values.length * 38, 280);
+  const height = 220;
+  const left = 54, right = 10, top = 12, bottom = 48;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const x = (index: number) => left + (values.length === 1 ? plotWidth / 2 : index / (values.length - 1) * plotWidth);
+  const y = (value: number) => top + (1 - (value - min) / (max - min || 1)) * plotHeight;
+  const points = values.map((value, index) => `${x(index)},${y(value)}`).join(' ');
+  const ticks = Array.from({ length: 5 }, (_, index) => max - (max - min) * index / 4);
+  const labelStep = Math.max(1, Math.ceil(result.rows.length / 6));
+  return <div className="overflow-x-auto">
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-56 min-w-full" role="img" aria-label={result.config.title}>
+      {ticks.map((value, index) => {
+        const tickY = top + index / 4 * plotHeight;
+        return <g key={index}><line x1={left} x2={width - right} y1={tickY} y2={tickY} stroke="#e9e5db" /><text x={left - 6} y={tickY + 3} textAnchor="end" fill="#77746b" fontSize="9">{formatValue(value, result.config.format)}</text></g>;
+      })}
+      <path d={`M ${left} ${top} V ${top + plotHeight} H ${width - right}`} fill="none" stroke="#bdb8ac" />
+      {area && <polygon points={`${left},${top + plotHeight} ${points} ${width - right},${top + plotHeight}`} fill="#746b5833" />}
+      {result.rows.length > 1 && <polyline points={points} fill="none" stroke="#746b58" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />}
+      {result.rows.map((row, index) => <g key={index}><circle cx={x(index)} cy={y(values[index])} r="4" fill="#746b58"><title>{`${String(row.category)}: ${formatValue(row.value, result.config.format)}`}</title></circle></g>)}
+      {result.rows.map((row, index) => (index % labelStep === 0 || index === result.rows.length - 1) && <text key={index} x={x(index)} y={top + plotHeight + 13} textAnchor="middle" fill="#77746b" fontSize="8"><title>{String(row.category)}</title>{String(row.category).slice(0, 10)}</text>)}
+      <text x={left + plotWidth / 2} y={height - 3} textAnchor="middle" fill="#514f48" fontSize="9">X-axis: {result.config.x_field ?? 'category'}</text>
+      <text transform={`translate(11 ${top + plotHeight / 2}) rotate(-90)`} textAnchor="middle" fill="#514f48" fontSize="9">Y-axis: {result.config.aggregation} {result.config.y_field ?? 'records'}</text>
+    </svg>
+  </div>;
 }
 
 function PieChartView({ result, donut }: { result: AggregateResult; donut: boolean }) {
   const rows = result.rows.slice(0, 12);
   const total = rows.reduce((sum, row) => sum + Math.max(Number(row.value) || 0, 0), 0) || 1;
-  const palette = PALETTES[result.config.palette ?? 'cyan'];
+  const palette = PALETTES[result.config.palette ?? 'earth'];
   let cumulative = 0;
   const paths = rows.map((row, index) => {
     const start = cumulative / total * Math.PI * 2 - Math.PI / 2;
@@ -686,7 +683,7 @@ function PieChartView({ result, donut }: { result: AggregateResult; donut: boole
     const [ix2, iy2] = point(start, donut ? 42 : 0);
     return { d: `M ${x1} ${y1} A 76 76 0 ${large} 1 ${x2} ${y2} L ${ix1} ${iy1}${donut ? ` A 42 42 0 ${large} 0 ${ix2} ${iy2}` : ''} Z`, color: palette[index % palette.length], name: String(row.category), value: row.value };
   });
-  return <div className="flex h-56 items-center justify-center gap-4"><svg viewBox="0 0 200 200" className="h-48 w-48 shrink-0">{paths.map((path, index) => <path key={index} d={path.d} fill={path.color} stroke="#0b111d" strokeWidth="1"><title>{`${path.name}: ${formatValue(path.value, result.config.format)}`}</title></path>)}{donut && <text x="100" y="104" textAnchor="middle" fill="#e2e8f0" fontSize="12">{total.toLocaleString()}</text>}</svg><div className="max-h-48 space-y-2 overflow-auto">{paths.map((path) => <div key={path.name} className="flex items-center gap-2 text-[9px]"><span className="h-2 w-2 rounded-sm" style={{ background: path.color }} /><span className="max-w-24 truncate text-slate-400">{path.name}</span><span className="text-slate-200">{formatValue(path.value, result.config.format)}</span></div>)}</div></div>;
+  return <div className="flex h-56 items-center justify-center gap-4"><svg viewBox="0 0 200 200" className="h-48 w-48 shrink-0">{paths.map((path, index) => <path key={index} d={path.d} fill={path.color} stroke="#fffdf9" strokeWidth="1"><title>{`${path.name}: ${formatValue(path.value, result.config.format)}`}</title></path>)}{donut && <text x="100" y="104" textAnchor="middle" fill="#37362f" fontSize="12">{total.toLocaleString()}</text>}</svg><div className="max-h-48 space-y-2 overflow-auto">{paths.map((path) => <div key={path.name} className="flex items-center gap-2 text-[9px]"><span className="h-2 w-2 rounded-sm" style={{ background: path.color }} /><span className="max-w-24 truncate text-slate-400">{path.name}</span><span className="text-slate-200">{formatValue(path.value, result.config.format)}</span></div>)}</div></div>;
 }
 
 function ScatterChartView({ result }: { result: AggregateResult }) {
@@ -694,8 +691,25 @@ function ScatterChartView({ result }: { result: AggregateResult }) {
   const xs = rows.map((row) => Number(row.x));
   const ys = rows.map((row) => Number(row.y));
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  const width = 320, height = 180;
-  return <svg viewBox={`0 0 ${width} ${height}`} className="h-52 w-full" role="img" aria-label={result.config.title}><path d={`M 24 8 V ${height - 24} H ${width - 8}`} fill="none" stroke="#334155" />{rows.map((row, index) => { const x = 24 + ((Number(row.x) - minX) / (maxX - minX || 1)) * (width - 40); const y = height - 24 - ((Number(row.y) - minY) / (maxY - minY || 1)) * (height - 40); return <circle key={index} cx={x} cy={y} r="3" fill={PALETTES[result.config.palette ?? 'cyan'][index % 6]} opacity=".8"><title>{`${result.config.x_field}: ${row.x}; ${result.config.y_field}: ${row.y}`}</title></circle>; })}<text x={width / 2} y={height - 3} textAnchor="middle" fill="#64748b" fontSize="9">{result.config.x_field}</text><text x="5" y="12" fill="#64748b" fontSize="9">{result.config.y_field}</text></svg>;
+  const width = 360, height = 220;
+  const left = 48, right = 10, top = 12, bottom = 44;
+  const plotWidth = width - left - right, plotHeight = height - top - bottom;
+  const x = (value: number) => left + (value - minX) / (maxX - minX || 1) * plotWidth;
+  const y = (value: number) => top + (1 - (value - minY) / (maxY - minY || 1)) * plotHeight;
+  const ticks = Array.from({ length: 5 }, (_, index) => index / 4);
+  return <svg viewBox={`0 0 ${width} ${height}`} className="h-56 w-full" role="img" aria-label={result.config.title}>
+    {ticks.map((fraction, index) => {
+      const xValue = minX + fraction * (maxX - minX);
+      const yValue = maxY - fraction * (maxY - minY);
+      const tickX = left + fraction * plotWidth;
+      const tickY = top + fraction * plotHeight;
+      return <g key={index}><line x1={tickX} x2={tickX} y1={top} y2={top + plotHeight} stroke="#e9e5db" /><line x1={left} x2={left + plotWidth} y1={tickY} y2={tickY} stroke="#e9e5db" /><text x={tickX} y={top + plotHeight + 13} textAnchor="middle" fill="#77746b" fontSize="8">{formatValue(xValue)}</text><text x={left - 6} y={tickY + 3} textAnchor="end" fill="#77746b" fontSize="8">{formatValue(yValue)}</text></g>;
+    })}
+    <path d={`M ${left} ${top} V ${top + plotHeight} H ${left + plotWidth}`} fill="none" stroke="#bdb8ac" />
+    {rows.map((row, index) => <circle key={index} cx={x(Number(row.x))} cy={y(Number(row.y))} r="3" fill={PALETTES[result.config.palette ?? 'earth'][index % 6]} opacity=".8"><title>{`${result.config.x_field}: ${row.x}; ${result.config.y_field}: ${row.y}`}</title></circle>)}
+    <text x={left + plotWidth / 2} y={height - 3} textAnchor="middle" fill="#514f48" fontSize="9">X-axis: {result.config.x_field}</text>
+    <text transform={`translate(11 ${top + plotHeight / 2}) rotate(-90)`} textAnchor="middle" fill="#514f48" fontSize="9">Y-axis: {result.config.y_field}</text>
+  </svg>;
 }
 
 function BoxPlot({ result }: { result: AggregateResult }) {
@@ -703,26 +717,41 @@ function BoxPlot({ result }: { result: AggregateResult }) {
   const min = Math.min(...rows.map((row) => Number(row.min)));
   const max = Math.max(...rows.map((row) => Number(row.max)));
   const scale = (value: unknown) => ((Number(value) - min) / (max - min || 1)) * 90 + 5;
-  return <div className="max-h-60 space-y-3 overflow-auto py-3">{rows.map((row, index) => <div key={index} className="grid grid-cols-[80px_1fr] items-center gap-2 text-[9px]"><span className="truncate text-slate-400">{String(row.category ?? '')}</span><div className="relative h-6"><div className="absolute top-3 h-px bg-slate-500" style={{ left: `${scale(row.min)}%`, width: `${scale(row.max) - scale(row.min)}%` }} /><div className="absolute top-1 h-5 border border-sky-300 bg-sky-400/20" style={{ left: `${scale(row.q1)}%`, width: `${Math.max(scale(row.q3) - scale(row.q1), 1)}%` }} /><div className="absolute top-1 h-5 border-l-2 border-white" style={{ left: `${scale(row.median)}%` }} /></div></div>)}</div>;
+  const ticks = Array.from({ length: 5 }, (_, index) => min + (max - min) * index / 4);
+  return <div className="py-3">
+    <p className="mb-2 text-[9px] text-slate-400">X-axis: {result.config.y_field ?? 'value'} · Y-axis: {result.config.x_field ?? 'category'}</p>
+    <div className="max-h-60 space-y-3 overflow-auto">{rows.map((row, index) => <div key={index} className="grid grid-cols-[80px_1fr] items-center gap-2 text-[9px]"><span className="truncate text-slate-400" title={String(row.category ?? '')}>{String(row.category ?? '')}</span><div className="relative h-6"><div className="absolute top-3 h-px bg-slate-500" style={{ left: `${scale(row.min)}%`, width: `${scale(row.max) - scale(row.min)}%` }} /><div className="absolute top-1 h-5 border border-sky-300 bg-sky-400/20" style={{ left: `${scale(row.q1)}%`, width: `${Math.max(scale(row.q3) - scale(row.q1), 1)}%` }} /><div className="absolute top-1 h-5 border-l-2 border-white" style={{ left: `${scale(row.median)}%` }} /></div></div>)}</div>
+    <div className="ml-[88px] mt-1 flex justify-between text-[9px] text-slate-500">{ticks.map((value, index) => <span key={index}>{formatValue(value)}</span>)}</div>
+  </div>;
 }
 
 function KPIChart({ result }: { result: AggregateResult }) {
   const value = result.rows[0]?.value;
   const parsed = Number(value);
   const normalized = Number.isFinite(parsed) ? parsed : null;
-  const maximum = Number(result.config.y_field && result.config.type === 'gauge' ? 100 : 100);
-  return <div className="flex h-56 flex-col items-center justify-center"><div className="relative flex h-36 w-36 items-center justify-center rounded-full border-[10px] border-sky-400/50" style={result.config.type === 'gauge' && normalized !== null ? { background: `conic-gradient(#38bdf8 ${Math.min(Math.max(normalized / maximum * 100, 0), 100)}%, #172033 0)` } : undefined}><div className="flex h-28 w-28 items-center justify-center rounded-full bg-[#0b111d] px-2 text-center text-2xl font-semibold text-white">{formatValue(value, result.config.format)}</div></div><p className="mt-3 text-[10px] text-slate-500">{result.config.aggregation.replace('_', ' ')} {result.config.y_field ?? 'records'}</p></div>;
+  const progress = normalized === null ? 0 : Math.min(Math.max(normalized, 0), 100);
+  const gauge = result.config.type === 'gauge';
+  return <div className="flex h-56 flex-col items-center justify-center">
+    <div className={`relative flex items-center justify-center ${gauge ? 'h-36 w-36' : 'h-28'}`}>
+      {gauge && <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
+        <circle cx="50" cy="50" r="44" fill="none" stroke="#e9e5db" strokeWidth="8" />
+        {normalized !== null && <circle cx="50" cy="50" r="44" fill="none" stroke="#746b58" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${progress} 100`} pathLength="100" />}
+      </svg>}
+      <div className={`relative flex items-center justify-center px-2 text-center font-semibold text-[#37362f] ${gauge ? 'h-28 w-28 rounded-full bg-[#fffdf9] text-2xl' : 'text-3xl'}`}>{formatValue(value, result.config.format)}</div>
+    </div>
+    <p className="mt-3 text-[10px] text-slate-500">{result.config.aggregation.replace('_', ' ')} {result.config.y_field ?? 'records'}</p>
+  </div>;
 }
 
 function Heatmap({ result }: { result: AggregateResult }) {
   const values = result.rows.map((row) => Number(row.value) || 0);
   const maximum = Math.max(...values, 1);
-  return <div className="grid max-h-60 grid-cols-2 gap-2 overflow-auto p-2 sm:grid-cols-3">{result.rows.map((row, index) => <div key={index} title={`${row.category}${row.series ? ` / ${row.series}` : ''}: ${row.value}`} className="flex h-14 flex-col justify-between rounded-lg p-2" style={{ background: `rgba(56, 189, 248, ${0.08 + (Number(row.value) || 0) / maximum * 0.65})` }}><span className="truncate text-[9px] text-white">{String(row.category)}{row.series ? ` · ${String(row.series)}` : ''}</span><span className="text-right text-[10px] text-white">{formatValue(row.value, result.config.format)}</span></div>)}</div>;
+  return <div className="grid max-h-60 grid-cols-2 gap-2 overflow-auto p-2 sm:grid-cols-3">{result.rows.map((row, index) => <div key={index} title={`${row.category}${row.series ? ` / ${row.series}` : ''}: ${row.value}`} className="flex h-14 flex-col justify-between rounded-lg p-2" style={{ background: `rgba(116, 107, 88, ${0.06 + (Number(row.value) || 0) / maximum * 0.2})` }}><span className="truncate text-[9px] text-slate-200">{String(row.category)}{row.series ? ` · ${String(row.series)}` : ''}</span><span className="text-right text-[10px] text-slate-200">{formatValue(row.value, result.config.format)}</span></div>)}</div>;
 }
 
 function CorrelationChart({ result }: { result: AggregateResult }) {
   const fields = result.columns;
-  return <div className="max-h-60 overflow-auto"><table className="w-full border-collapse text-center text-[9px]"><thead><tr><th className="p-1" />{fields.map((field) => <th key={field} className="max-w-16 truncate p-1 text-slate-500">{field}</th>)}</tr></thead><tbody>{result.rows.map((row) => <tr key={String(row.field)}><th className="max-w-16 truncate p-1 text-left text-slate-400">{String(row.field)}</th>{(row.values as Array<number | null>).map((value, index) => <td key={index} title={value === null ? 'Insufficient variation or data' : String(value)} className="min-w-8 rounded p-1 text-white" style={{ background: value === null ? '#172033' : `rgba(${value < 0 ? '251, 113, 133' : '56, 189, 248'}, ${Math.max(Math.abs(value), 0.08)})` }}>{value === null ? '—' : value.toFixed(2)}</td>)}</tr>)}</tbody></table><p className="mt-2 text-[9px] text-slate-600">Pearson correlation; pairwise nulls excluded. Correlation does not imply causation.</p></div>;
+  return <div className="max-h-60 overflow-auto"><table className="w-full border-collapse text-center text-[9px]"><thead><tr><th className="p-1" />{fields.map((field) => <th key={field} className="max-w-16 truncate p-1 text-slate-500">{field}</th>)}</tr></thead><tbody>{result.rows.map((row) => <tr key={String(row.field)}><th className="max-w-16 truncate p-1 text-left text-slate-400">{String(row.field)}</th>{(row.values as Array<number | null>).map((value, index) => <td key={index} title={value === null ? 'Insufficient variation or data' : String(value)} className="min-w-8 rounded p-1 text-slate-200" style={{ background: value === null ? '#f0ede6' : `rgba(${value < 0 ? '152, 103, 93' : '116, 107, 88'}, ${Math.max(Math.abs(value) * 0.25, 0.03)})` }}>{value === null ? '—' : value.toFixed(2)}</td>)}</tr>)}</tbody></table><p className="mt-2 text-[9px] text-slate-600">Pearson correlation; pairwise nulls excluded. Correlation does not imply causation.</p></div>;
 }
 
 function DataPreview({ result }: { result: AggregateResult }) {

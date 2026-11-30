@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,31 @@ def database(tmp_path, monkeypatch):
 
 def upload(database, filename, content):
     return analytics.ingest_csv(filename, content.encode("utf-8"))
+
+
+def _mock_groq(monkeypatch, tool_name, arguments, answer="Result from Groq."):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only-secret")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setenv("OPENAI_MODEL", "test-model")
+    calls = []
+
+    async def completion(messages, tools=None):
+        calls.append({"messages": messages, "tools": tools})
+        if tools is not None:
+            return {
+                "tool_calls": [{
+                    "id": "call-test",
+                    "type": "function",
+                    "function": {
+                        "name": tool_name,
+                        "arguments": json.dumps(arguments),
+                    },
+                }],
+            }
+        return {"content": answer}
+
+    monkeypatch.setattr(api, "_groq_chat_completion", completion)
+    return calls
 
 
 def test_seed_catalog_and_schema_inspection(database):
@@ -138,58 +164,101 @@ def test_api_health_upload_and_sql_history(database):
         assert quality_export.headers["content-type"].startswith("text/csv")
 
 
-def test_ai_uses_real_mcp_tool_and_returns_evidence(database, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+def test_ai_uses_groq_tool_selection_and_returns_mcp_evidence(database, monkeypatch):
+    calls = _mock_groq(
+        monkeypatch,
+        "get_business_metrics",
+        {"dataset_id": "untrusted-dataset", "days": 7},
+    )
     dataset = analytics.list_datasets()[0]
-    response = asyncio.run(api.ai_chat(api.ChatRequest(dataset_id=dataset["id"], message="Summarize this dataset")))
-    assert response["provider"] == "rule-based"
-    assert response["tool"] == "inspect_dataset"
-    assert response["evidence"]["shape"]["rows"] > 0
+    response = asyncio.run(api.ai_chat(api.ChatRequest(
+        dataset_id=dataset["id"],
+        message="Give me the recent business performance.",
+    )))
+
+    assert response["provider"] == "groq"
+    assert response["tool"] == "get_business_metrics"
+    assert response["evidence"]["dataset_id"] == dataset["id"]
+    assert response["answer"] == "Result from Groq."
+    tool_schemas = calls[0]["tools"]
+    assert len(tool_schemas) == 11
+    metrics_schema = next(
+        schema["function"]["parameters"]
+        for schema in tool_schemas
+        if schema["function"]["name"] == "get_business_metrics"
+    )
+    assert "dataset_id" not in metrics_schema["properties"]
+    assert calls[1]["messages"][-1]["role"] == "tool"
+    assert calls[1]["messages"][-1]["name"] == "get_business_metrics"
 
 
 def test_ai_mcp_subprocess_resolves_relative_database_path(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(analytics, "DB_PATH", Path("relative.sqlite"))
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     analytics.initialize()
     dataset = upload(analytics.DB_PATH, "chat.csv", "id,value\n1,10\n")
+    _mock_groq(monkeypatch, "inspect_dataset", {})
 
     response = asyncio.run(api.ai_chat(api.ChatRequest(
         dataset_id=dataset["id"], message="Summarize this dataset",
     )))
 
-    assert response["provider"] == "rule-based"
+    assert response["provider"] == "groq"
     assert response["evidence"]["shape"] == {"rows": 1, "columns": 2}
 
 
-def test_quality_chat_summary_explains_each_finding():
-    answer = api._summarize("get_data_quality_report", {
-        "score": 100.0,
-        "row_count": 5110,
-        "issues": [
-            {
-                "type": "type_inconsistency",
-                "column": "bmi",
-                "count": 201,
-                "severity": "medium",
-                "description": "201 non-numeric value(s) occur in a numeric column.",
-                "recommendation": "Review source values and correct or explicitly map non-numeric entries.",
-            },
-            {
-                "type": "statistical_outliers",
-                "column": None,
-                "count": 100,
-                "severity": "low",
-                "description": "100 numeric outlier warning(s) flagged by z-score.",
-                "recommendation": "Review these statistical warnings; they are not proof of data errors.",
-            },
-        ],
-    })
+def test_ai_sql_tool_returns_the_query_used(database, monkeypatch):
+    dataset = analytics.list_datasets()[0]
+    table = f"dataset_{dataset['id'].replace('-', '')}"
+    query = f"SELECT COUNT(*) AS row_count FROM {table}"
+    _mock_groq(monkeypatch, "run_readonly_sql", {"query": query})
 
-    assert "201 non-numeric value(s)" in answer
-    assert "- bmi: 201 non-numeric" in answer
-    assert "100 numeric outlier warning(s)" in answer
-    assert "does not include type inconsistencies or statistical outlier warnings" in answer
+    response = asyncio.run(api.ai_chat(api.ChatRequest(
+        dataset_id=dataset["id"],
+        message="Run a simple SQL query.",
+    )))
+
+    assert response["tool"] == "run_readonly_sql"
+    assert response["evidence"]["query"] == query
+    assert response["evidence"]["rows"][0]["row_count"] > 0
+
+
+def test_ai_rejects_malformed_groq_tool_calls(monkeypatch):
+    _mock_groq(monkeypatch, "inspect_dataset", {})
+
+    async def list_tools():
+        return [{
+            "name": "inspect_dataset",
+            "description": "Inspect a dataset.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"dataset_id": {"type": "string"}},
+            },
+        }]
+
+    async def malformed_completion(_messages, tools=None):
+        return {"tool_calls": [None]}
+
+    monkeypatch.setattr(api, "_list_mcp_tools", list_tools)
+    monkeypatch.setattr(api, "_groq_chat_completion", malformed_completion)
+
+    with pytest.raises(api.HTTPException) as error:
+        asyncio.run(api.ai_chat(api.ChatRequest(dataset_id="dataset", message="Inspect it.")))
+
+    assert error.value.status_code == 502
+
+
+def test_ai_requires_groq_configuration_without_falling_back(database, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    dataset = analytics.list_datasets()[0]
+
+    with pytest.raises(api.HTTPException) as error:
+        asyncio.run(api.ai_chat(api.ChatRequest(
+            dataset_id=dataset["id"], message="Summarize this dataset",
+        )))
+
+    assert error.value.status_code == 503
+    assert "Groq API key is not configured" in error.value.detail
 
 
 def test_metrics_quality_and_search_cover_entire_dataset(database):
@@ -214,45 +283,6 @@ def test_readonly_sql_blocks_unapproved_functions(database):
         analytics.run_readonly_sql(dataset["id"], "SELECT randomblob(1000000)")
 
 
-def test_ai_product_question_runs_analytical_mcp_query(database, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    dataset = analytics.list_datasets()[0]
-    response = asyncio.run(api.ai_chat(api.ChatRequest(
-        dataset_id=dataset["id"],
-        message="Which products generated the highest revenue?",
-    )))
-    assert response["tool"] == "run_readonly_sql"
-    assert "GROUP BY" in response["evidence"]["query"]
-    assert response["evidence"]["rows"]
-
-
-def test_ai_null_question_uses_quality_report(database, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    dataset = analytics.list_datasets()[0]
-    response = asyncio.run(api.ai_chat(api.ChatRequest(
-        dataset_id=dataset["id"],
-        message="How many null values are in this dataset?",
-    )))
-
-    assert response["tool"] == "get_data_quality_report"
-    assert "missing_values" in response["evidence"]
-
-
-def test_ai_customer_count_by_region_runs_analytical_mcp_query(database, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    dataset = analytics.list_datasets()[0]
-    response = asyncio.run(api.ai_chat(api.ChatRequest(
-        dataset_id=dataset["id"],
-        message="How many customers have region -> North America?",
-    )))
-
-    assert response["tool"] == "run_readonly_sql"
-    assert "COUNT(DISTINCT" in response["evidence"]["query"]
-    assert '"region"' in response["evidence"]["query"]
-    assert "north america" in response["evidence"]["query"].lower()
-    assert response["evidence"]["rows"][0]["customer_count"] > 0
-
-
 def test_missing_date_or_order_fields_are_not_reported_as_period_metrics(database):
     dataset = upload(database, "totals.csv", "revenue\n10\n15\n")
     result = analytics.metrics(dataset["id"], 7)
@@ -263,7 +293,7 @@ def test_missing_date_or_order_fields_are_not_reported_as_period_metrics(databas
     assert result["comparison"]["revenue"]["absolute_change"] is None
 
 
-def test_configured_llm_uses_only_server_side_provider_configuration(monkeypatch):
+def test_groq_completion_uses_server_side_key_and_tool_choice(monkeypatch):
     sent = {}
 
     class FakeResponse:
@@ -288,13 +318,18 @@ def test_configured_llm_uses_only_server_side_provider_configuration(monkeypatch
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-only-secret")
     monkeypatch.setenv("OPENAI_MODEL", "test-model")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://llm.example/v1/")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.groq.com/openai/v1")
     monkeypatch.setattr(api.httpx, "AsyncClient", FakeClient)
-    answer = asyncio.run(api._complete_with_llm("Why?", "compare_periods", {"change": -10}))
-    assert answer == "Revenue decreased in the compared window."
-    assert sent["url"] == "https://llm.example/v1/chat/completions"
+    answer = asyncio.run(api._groq_chat_completion(
+        [{"role": "user", "content": "Why?"}],
+        tools=[{"type": "function", "function": {"name": "compare_periods"}}],
+    ))
+    assert answer["content"] == "Revenue decreased in the compared window."
+    assert sent["url"] == "https://api.groq.com/openai/v1/chat/completions"
     assert sent["headers"]["Authorization"] == "Bearer test-only-secret"
-    assert "test-only-secret" not in sent["json"]["messages"][1]["content"]
+    assert sent["json"]["model"] == "test-model"
+    assert sent["json"]["tool_choice"] == "required"
+    assert "test-only-secret" not in json.dumps(sent["json"]["messages"])
 
 
 def test_empty_dataset_has_no_quality_score(database):
